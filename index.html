@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ハーフトーン ディザリング アート</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: #111; }
+  canvas { display: block; image-rendering: pixelated; }
+  input[type=range] { accent-color: #818cf8; }
+  .btn-active { background: #4338ca !important; }
+</style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen">
+<div class="max-w-5xl mx-auto p-3">
+  <h1 class="text-xl font-bold text-center mb-1 text-indigo-300">🖨️ ハーフトーン ディザリング アート</h1>
+  <p class="text-center text-gray-500 text-xs mb-3">Floyd-Steinberg / Bayer マトリックス — 新聞印刷風・シルクスクリーン風</p>
+
+  <div class="flex flex-col lg:flex-row gap-3">
+    <!-- Controls -->
+    <div class="lg:w-72 space-y-3">
+      <!-- Source Image -->
+      <div class="bg-gray-800 rounded-xl p-3 border border-gray-700">
+        <h2 class="text-xs font-semibold text-indigo-300 mb-2">ソース画像</h2>
+        <div class="grid grid-cols-3 gap-1 mb-2">
+          <button onclick="setPattern('gradient')" id="pat-gradient" class="text-xs py-1 rounded bg-indigo-700">グラデーション</button>
+          <button onclick="setPattern('noise')" id="pat-noise" class="text-xs py-1 rounded bg-gray-700">ノイズ</button>
+          <button onclick="setPattern('circles')" id="pat-circles" class="text-xs py-1 rounded bg-gray-700">サークル</button>
+          <button onclick="setPattern('portrait')" id="pat-portrait" class="text-xs py-1 rounded bg-gray-700">ポートレート</button>
+          <button onclick="setPattern('checkers')" id="pat-checkers" class="text-xs py-1 rounded bg-gray-700">チェッカー</button>
+        </div>
+        <label class="block text-xs text-gray-400 mb-1">画像をアップロード</label>
+        <input type="file" accept="image/*" id="imgUpload" class="w-full text-xs text-gray-400 file:bg-gray-700 file:border-0 file:text-xs file:px-2 file:py-1 file:rounded file:mr-2 file:cursor-pointer" onchange="loadImage(this)">
+      </div>
+
+      <!-- Dithering Method -->
+      <div class="bg-gray-800 rounded-xl p-3 border border-gray-700">
+        <h2 class="text-xs font-semibold text-indigo-300 mb-2">ディザリング手法</h2>
+        <div class="grid grid-cols-2 gap-1">
+          <button onclick="setMethod('floyd')" id="met-floyd" class="text-xs py-1 rounded bg-indigo-700">Floyd-Steinberg</button>
+          <button onclick="setMethod('bayer2')" id="met-bayer2" class="text-xs py-1 rounded bg-gray-700">Bayer 2×2</button>
+          <button onclick="setMethod('bayer4')" id="met-bayer4" class="text-xs py-1 rounded bg-gray-700">Bayer 4×4</button>
+          <button onclick="setMethod('bayer8')" id="met-bayer8" class="text-xs py-1 rounded bg-gray-700">Bayer 8×8</button>
+        </div>
+      </div>
+
+      <!-- Settings -->
+      <div class="bg-gray-800 rounded-xl p-3 border border-gray-700 space-y-2">
+        <div>
+          <label class="text-xs text-gray-400 flex justify-between"><span>ドットサイズ</span><span id="dotSizeVal" class="text-indigo-300">3</span></label>
+          <input type="range" id="sliderDotSize" min="1" max="12" step="1" value="3" class="w-full" oninput="document.getElementById('dotSizeVal').textContent=this.value" aria-label="ドットサイズ">
+        </div>
+        <div>
+          <label class="text-xs text-gray-400 flex justify-between"><span>スクリーン角度</span><span id="screenAngleVal" class="text-indigo-300">0°</span></label>
+          <input type="range" id="sliderScreenAngle" min="0" max="45" step="1" value="0" class="w-full" oninput="document.getElementById('screenAngleVal').textContent=this.value+'°'" aria-label="スクリーン角度">
+        </div>
+        <div>
+          <label class="text-xs text-gray-400 flex justify-between"><span>閾値</span><span id="thresholdVal" class="text-indigo-300">128</span></label>
+          <input type="range" id="sliderThreshold" min="0" max="255" step="1" value="128" class="w-full" oninput="document.getElementById('thresholdVal').textContent=this.value" aria-label="閾値">
+        </div>
+      </div>
+
+      <!-- Color Mode -->
+      <div class="bg-gray-800 rounded-xl p-3 border border-gray-700">
+        <h2 class="text-xs font-semibold text-indigo-300 mb-2">カラーモード</h2>
+        <div class="grid grid-cols-3 gap-1">
+          <button onclick="setColorMode('bw')" id="cm-bw" class="text-xs py-1 rounded bg-indigo-700">白黒</button>
+          <button onclick="setColorMode('cmyk')" id="cm-cmyk" class="text-xs py-1 rounded bg-gray-700">CMYK分離</button>
+          <button onclick="setColorMode('duotone')" id="cm-duotone" class="text-xs py-1 rounded bg-gray-700">デュオトーン</button>
+        </div>
+        <div id="duotoneColors" class="hidden mt-2 flex gap-2 items-center">
+          <input type="color" id="duoColor1" value="#ff6600" class="w-8 h-8 rounded border-0 cursor-pointer bg-transparent">
+          <input type="color" id="duoColor2" value="#0033cc" class="w-8 h-8 rounded border-0 cursor-pointer bg-transparent">
+          <span class="text-xs text-gray-400">デュオトーンカラー</span>
+        </div>
+      </div>
+
+      <!-- Actions -->
+      <div class="bg-gray-800 rounded-xl p-3 border border-gray-700 space-y-2">
+        <button onclick="processDither()" class="w-full text-xs bg-indigo-700 hover:bg-indigo-600 py-2 rounded">処理実行</button>
+        <label class="flex items-center gap-2 text-xs text-gray-400 cursor-pointer">
+          <input type="checkbox" id="animateToggle" class="accent-indigo-500" onchange="toggleAnimate(this.checked)"> パラメータ自動変化
+        </label>
+        <button onclick="exportPNG()" class="w-full text-xs bg-green-800 hover:bg-green-700 py-2 rounded">PNG出力（処理後）</button>
+      </div>
+    </div>
+
+    <!-- Canvas Side-by-side -->
+    <div class="flex-1 space-y-2">
+      <div class="text-xs text-gray-400 text-center">元画像 → 処理後</div>
+      <div class="flex gap-2">
+        <div class="flex-1">
+          <div class="text-xs text-gray-500 text-center mb-1">元画像</div>
+          <canvas id="srcCanvas" class="w-full rounded border border-gray-700" style="max-width:320px;display:block;margin:auto;" width="320" height="320"></canvas>
+        </div>
+        <div class="flex-1">
+          <div class="text-xs text-gray-500 text-center mb-1">ディザリング後</div>
+          <canvas id="dstCanvas" class="w-full rounded border border-gray-700" style="max-width:320px;display:block;margin:auto;" width="320" height="320"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const srcCanvas = document.getElementById('srcCanvas');
+const dstCanvas = document.getElementById('dstCanvas');
+const srcCtx = srcCanvas.getContext('2d');
+const dstCtx = dstCanvas.getContext('2d');
+const W = 320, H = 320;
+
+let currentPattern = 'gradient';
+let currentMethod = 'floyd';
+let currentColorMode = 'bw';
+let animHandle = null;
+let userImage = null;
+
+// Bayer matrices
+const bayer2 = [[0,2],[3,1]];
+const bayer4 = [[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
+const bayer8 = (() => {
+  const m = [];
+  for (let y = 0; y < 8; y++) { m.push([]); for (let x = 0; x < 8; x++) m[y].push(0); }
+  const b4 = bayer4;
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    const qy = Math.floor(y/4), qx = Math.floor(x/4);
+    const ly = y % 4, lx = x % 4;
+    m[y][x] = b4[ly][lx] * 4 + (qy*2 + qx);
+  }
+  return m;
+})();
+
+function setPattern(p) {
+  currentPattern = p;
+  ['gradient','noise','circles','portrait','checkers'].forEach(n => {
+    const el = document.getElementById('pat-' + n);
+    if (el) el.className = 'text-xs py-1 rounded ' + (n===p ? 'bg-indigo-700' : 'bg-gray-700');
+  });
+  generatePattern();
+}
+
+function setMethod(m) {
+  currentMethod = m;
+  ['floyd','bayer2','bayer4','bayer8'].forEach(n => {
+    const el = document.getElementById('met-' + n);
+    if (el) el.className = 'text-xs py-1 rounded ' + (n===m ? 'bg-indigo-700' : 'bg-gray-700');
+  });
+}
+
+function setColorMode(c) {
+  currentColorMode = c;
+  ['bw','cmyk','duotone'].forEach(n => {
+    const el = document.getElementById('cm-' + n);
+    if (el) el.className = 'text-xs py-1 rounded ' + (n===c ? 'bg-indigo-700' : 'bg-gray-700');
+  });
+  document.getElementById('duotoneColors').style.display = c === 'duotone' ? 'flex' : 'none';
+}
+
+function generatePattern() {
+  srcCtx.clearRect(0, 0, W, H);
+  if (currentPattern === 'gradient') {
+    const grad = srcCtx.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, '#000'); grad.addColorStop(0.5, '#888'); grad.addColorStop(1, '#fff');
+    srcCtx.fillStyle = grad; srcCtx.fillRect(0, 0, W, H);
+    // Add radial too
+    const rg = srcCtx.createRadialGradient(W/2, H/2, 0, W/2, H/2, W/2);
+    rg.addColorStop(0, 'rgba(255,255,255,0.4)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+    srcCtx.fillStyle = rg; srcCtx.fillRect(0, 0, W, H);
+  } else if (currentPattern === 'noise') {
+    const imgData = srcCtx.createImageData(W, H);
+    const d = imgData.data;
+    // Smooth noise via multiple octaves
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let v = 0;
+      for (let o = 1; o <= 4; o++) {
+        v += Math.sin(x * o * 0.08 + Math.cos(y * o * 0.07)) * (1/o);
+      }
+      const c = Math.floor((v + 1.5) / 3 * 255);
+      const i = (y*W+x)*4;
+      d[i]=d[i+1]=d[i+2]=c; d[i+3]=255;
+    }
+    srcCtx.putImageData(imgData, 0, 0);
+  } else if (currentPattern === 'circles') {
+    srcCtx.fillStyle = '#000'; srcCtx.fillRect(0, 0, W, H);
+    for (let r = 10; r < W; r += 20) {
+      const gr = r / W;
+      srcCtx.beginPath(); srcCtx.arc(W/2, H/2, r, 0, Math.PI*2);
+      srcCtx.strokeStyle = `rgb(${Math.floor(gr*255)},${Math.floor(gr*255)},${Math.floor(gr*255)})`;
+      srcCtx.lineWidth = 10; srcCtx.stroke();
+    }
+  } else if (currentPattern === 'portrait') {
+    // Synthetic face-like pattern
+    srcCtx.fillStyle = '#888'; srcCtx.fillRect(0, 0, W, H);
+    // Head
+    const hg = srcCtx.createRadialGradient(W/2, H*0.4, W*0.1, W/2, H*0.4, W*0.35);
+    hg.addColorStop(0, '#ddd'); hg.addColorStop(1, '#888');
+    srcCtx.fillStyle = hg; srcCtx.beginPath(); srcCtx.ellipse(W/2, H*0.4, W*0.3, H*0.35, 0, 0, Math.PI*2); srcCtx.fill();
+    // Eyes
+    [W*0.38, W*0.62].forEach(ex => {
+      srcCtx.fillStyle = '#333'; srcCtx.beginPath(); srcCtx.ellipse(ex, H*0.38, 20, 12, 0, 0, Math.PI*2); srcCtx.fill();
+    });
+    // Mouth
+    srcCtx.beginPath(); srcCtx.arc(W/2, H*0.52, 25, 0.1*Math.PI, 0.9*Math.PI);
+    srcCtx.strokeStyle = '#444'; srcCtx.lineWidth = 5; srcCtx.stroke();
+    // Neck + shoulders
+    const bg = srcCtx.createLinearGradient(0, H*0.65, 0, H);
+    bg.addColorStop(0, '#bbb'); bg.addColorStop(1, '#555');
+    srcCtx.fillStyle = bg;
+    srcCtx.beginPath(); srcCtx.moveTo(W*0.3, H*0.65); srcCtx.quadraticCurveTo(W/2, H*0.75, W*0.7, H*0.65); srcCtx.lineTo(W, H); srcCtx.lineTo(0, H); srcCtx.fill();
+  } else if (currentPattern === 'checkers') {
+    const imgData = srcCtx.createImageData(W, H);
+    const d = imgData.data;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const size = 20;
+      const v = (Math.floor(x/size) + Math.floor(y/size)) % 2 ? 220 : 30;
+      const i=(y*W+x)*4;
+      d[i]=d[i+1]=d[i+2]=v; d[i+3]=255;
+    }
+    srcCtx.putImageData(imgData, 0, 0);
+  }
+}
+
+function loadImage(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const img = new Image();
+  img.onload = () => {
+    srcCtx.drawImage(img, 0, 0, W, H);
+    userImage = img;
+  };
+  img.src = URL.createObjectURL(file);
+}
+
+function getGrayscale(r, g, b) { return 0.299 * r + 0.587 * g + 0.114 * b; }
+
+function processDither() {
+  const srcData = srcCtx.getImageData(0, 0, W, H);
+  const src = srcData.data;
+  const threshold = parseInt(document.getElementById('sliderThreshold').value);
+  const dotSize = parseInt(document.getElementById('sliderDotSize').value);
+  const angle = parseInt(document.getElementById('sliderScreenAngle').value) * Math.PI / 180;
+
+  if (currentColorMode === 'cmyk') {
+    processCMYK(src, dotSize, angle, threshold);
+    return;
+  }
+
+  // Build grayscale buffer
+  const gray = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    gray[i] = getGrayscale(src[i*4], src[i*4+1], src[i*4+2]);
+  }
+
+  const dstData = dstCtx.createImageData(W, H);
+  const dst = dstData.data;
+
+  if (currentMethod === 'floyd') {
+    floydSteinberg(gray, dst, W, H, threshold, dotSize);
+  } else {
+    const matrices = { bayer2, bayer4, bayer8 };
+    const mat = matrices[currentMethod];
+    bayerDither(gray, dst, W, H, mat, dotSize);
+  }
+
+  dstCtx.putImageData(dstData, 0, 0);
+
+  if (currentColorMode === 'duotone') {
+    applyDuotone();
+  }
+}
+
+function floydSteinberg(gray, dst, W, H, threshold, dotSize) {
+  const buf = new Float32Array(gray);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const idx = y*W+x;
+      const old = buf[idx];
+      const newVal = old >= threshold ? 255 : 0;
+      buf[idx] = newVal;
+      const err = old - newVal;
+      if (x+1 < W) buf[idx+1] += err * 7/16;
+      if (y+1 < H) {
+        if (x > 0) buf[idx+W-1] += err * 3/16;
+        buf[idx+W] += err * 5/16;
+        if (x+1 < W) buf[idx+W+1] += err * 1/16;
+      }
+    }
+  }
+
+  // Apply with dot size (halftone-like spreading)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const v = buf[y*W+x] > 128 ? 255 : 0;
+    const i = (y*W+x)*4;
+    dst[i]=dst[i+1]=dst[i+2]=v; dst[i+3]=255;
+  }
+
+  if (dotSize > 1) {
+    // Apply halftone dot effect
+    const tmpDst = new Uint8ClampedArray(dst);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const v = tmpDst[(y*W+x)*4];
+      if (v === 0) {
+        // Draw a dot of radius dotSize
+        for (let dy = -dotSize; dy <= dotSize; dy++) {
+          for (let dx = -dotSize; dx <= dotSize; dx++) {
+            if (dx*dx+dy*dy <= dotSize*dotSize/4) {
+              const nx = Math.min(W-1, Math.max(0, x+dx));
+              const ny = Math.min(H-1, Math.max(0, y+dy));
+              const ni = (ny*W+nx)*4;
+              dst[ni]=dst[ni+1]=dst[ni+2]=0; dst[ni+3]=255;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+function bayerDither(gray, dst, W, H, mat, dotSize) {
+  const n = mat.length;
+  const matMax = n * n;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const g = gray[y*W+x];
+    const bv = (mat[y%n][x%n] / matMax) * 255;
+    const v = g > bv ? 255 : 0;
+    // Apply dot-size cluster
+    for (let dy = 0; dy < Math.max(1, dotSize-1); dy++) for (let dx = 0; dx < Math.max(1, dotSize-1); dx++) {
+      const nx = Math.min(W-1, x+dx), ny = Math.min(H-1, y+dy);
+      const ni = (ny*W+nx)*4;
+      if (dst[ni+3] === 0) { dst[ni]=dst[ni+1]=dst[ni+2]=v; dst[ni+3]=255; }
+    }
+    const i=(y*W+x)*4;
+    dst[i]=dst[i+1]=dst[i+2]=v; dst[i+3]=255;
+  }
+}
+
+function processCMYK(src, dotSize, angle, threshold) {
+  dstCtx.fillStyle = '#fff'; dstCtx.fillRect(0, 0, W, H);
+  const channels = [
+    { name:'C', extract: (r,g,b) => 255 - r, color: 'rgba(0,255,255,0.7)', off: 0 },
+    { name:'M', extract: (r,g,b) => 255 - g, color: 'rgba(255,0,255,0.7)', off: 1 },
+    { name:'Y', extract: (r,g,b) => 255 - b, color: 'rgba(255,255,0,0.7)', off: 2 },
+    { name:'K', extract: (r,g,b) => Math.min(255-r, 255-g, 255-b), color: 'rgba(0,0,0,0.9)', off: 3 },
+  ];
+  const angles = [15, 75, 90, 45].map(d => d * Math.PI / 180);
+
+  channels.forEach((ch, ci) => {
+    const tmpCanvas = document.createElement('canvas');
+    tmpCanvas.width = W; tmpCanvas.height = H;
+    const tmpCtx = tmpCanvas.getContext('2d');
+    tmpCtx.fillStyle = '#000'; tmpCtx.fillRect(0,0,W,H);
+
+    const gray = new Float32Array(W*H);
+    for (let i=0;i<W*H;i++) gray[i] = ch.extract(src[i*4], src[i*4+1], src[i*4+2]);
+
+    const tmpData = tmpCtx.createImageData(W, H);
+    const tmpD = tmpData.data;
+    if (currentMethod === 'floyd') floydSteinberg(gray, tmpD, W, H, threshold, dotSize);
+    else { const m = {bayer2,bayer4,bayer8}[currentMethod]||bayer4; bayerDither(gray, tmpD, W, H, m, dotSize); }
+    tmpCtx.putImageData(tmpData, 0, 0);
+
+    // Rotate and blend channel
+    dstCtx.save();
+    dstCtx.globalCompositeOperation = 'multiply';
+    dstCtx.globalAlpha = 0.9;
+    dstCtx.translate(W/2, H/2);
+    dstCtx.rotate(angles[ci]);
+    // Recolor
+    const colored = tmpCtx.getImageData(0,0,W,H);
+    const col = ch.color;
+    // Simple: draw black dots in channel color
+    dstCtx.drawImage(tmpCanvas, -W/2, -H/2);
+    dstCtx.restore();
+  });
+}
+
+function applyDuotone() {
+  const c1 = document.getElementById('duoColor1').value;
+  const c2 = document.getElementById('duoColor2').value;
+  const hex2rgb = h => [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];
+  const [r1,g1,b1] = hex2rgb(c1), [r2,g2,b2] = hex2rgb(c2);
+  const imgData = dstCtx.getImageData(0, 0, W, H);
+  const d = imgData.data;
+  for (let i=0;i<W*H;i++) {
+    const t = d[i*4] / 255;
+    d[i*4] = Math.round(r1 + (r2-r1) * t);
+    d[i*4+1] = Math.round(g1 + (g2-g1) * t);
+    d[i*4+2] = Math.round(b1 + (b2-b1) * t);
+  }
+  dstCtx.putImageData(imgData, 0, 0);
+}
+
+function toggleAnimate(on) {
+  if (on) {
+    let dotDir = 1, dotVal = 3;
+    function step() {
+      dotVal += dotDir * 0.5;
+      if (dotVal > 10 || dotVal < 1) dotDir *= -1;
+      document.getElementById('sliderDotSize').value = Math.round(dotVal);
+      document.getElementById('dotSizeVal').textContent = Math.round(dotVal);
+      processDither();
+      animHandle = setTimeout(step, 300);
+    }
+    step();
+  } else {
+    clearTimeout(animHandle);
+  }
+}
+
+function exportPNG() {
+  const a = document.createElement('a');
+  a.download = `dither-${currentMethod}-${currentColorMode}.png`;
+  a.href = dstCanvas.toDataURL();
+  a.click();
+}
+
+// Init
+generatePattern();
+processDither();
+</script>
+</body>
+</html>
